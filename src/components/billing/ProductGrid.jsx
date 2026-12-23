@@ -2,13 +2,14 @@ import { useState } from 'react'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import { CATEGORIES } from '../../data/vegetableData.js'
+import { PRICE_NOTES } from '../../utils/pricing.js'
 import { EmptyState } from '../common/EmptyState.jsx'
 import { SearchBar } from '../common/SearchBar.jsx'
 import { ProductCard } from './ProductCard.jsx'
 
 const ALL = 'All Vegetables'
 
-export function ProductGrid({ products, items, searchRef, onAdd }) {
+export function ProductGrid({ products, items, priceOf, searchRef, onAdd }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState(ALL)
   const [highlighted, setHighlighted] = useState(0)
@@ -82,15 +83,20 @@ export function ProductGrid({ products, items, searchRef, onAdd }) {
       <div className="picker__scroll">
         {matches.length > 0 ? (
           <div className="tiles">
-            {matches.map((product, index) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                quantity={quantities.get(product.id)}
-                active={index === activeIndex}
-                onAdd={(chosen) => add(chosen, false)}
-              />
-            ))}
+            {matches.map((product, index) => {
+              const { price, source } = priceOf(product)
+              return (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  price={price}
+                  priceNote={PRICE_NOTES[source]}
+                  quantity={quantities.get(product.id)}
+                  active={index === activeIndex}
+                  onAdd={(chosen) => add(chosen, false)}
+                />
+              )
+            })}
           </div>
         ) : available.length === 0 ? (
           <EmptyState

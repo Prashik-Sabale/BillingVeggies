@@ -25,10 +25,33 @@ export function sanitizeDecimal(text, decimals = 2, maxWhole = 6) {
   return rest.length ? `${start}.${rest.join('').slice(0, decimals)}` : start
 }
 
-export const lineAmount = ({ price, quantity }) =>
+const grossAmount = ({ price, quantity }) =>
   isPositive(price) && isPositive(quantity)
     ? roundMoney(parseNumber(price) * parseNumber(quantity))
     : 0
+
+/** What a typed discount comes to in rupees, and why it is not allowed (or ''). */
+function resolveDiscount(type, typed, base, baseName) {
+  const entered = parseNumber(typed)
+  const value = Number.isFinite(entered) ? entered : 0
+  const requested = type === 'percent' ? roundMoney((base * value) / 100) : value
+
+  let error = ''
+  if (value < 0) error = 'Discount cannot be negative'
+  else if (type === 'percent' && value > 100)
+    error = 'Discount cannot be more than 100%'
+  else if (requested > base) error = `Discount cannot be more than the ${baseName}`
+  return { discount: Math.min(Math.max(requested, 0), base), error }
+}
+
+const resolveItemDiscount = (item) =>
+  resolveDiscount(item.discountType, item.discountValue, grossAmount(item), 'item amount')
+
+export const itemDiscount = (item) => resolveItemDiscount(item).discount
+export const itemDiscountError = (item) => resolveItemDiscount(item).error
+
+/** Line total after the item's own discount. */
+export const lineAmount = (item) => roundMoney(grossAmount(item) - itemDiscount(item))
 
 /** Totals per unit, because kilograms and bunches cannot be added together. */
 export function quantityByUnit(items) {
@@ -41,34 +64,36 @@ export function quantityByUnit(items) {
   return Object.entries(totals).map(([unit, quantity]) => ({ unit, quantity }))
 }
 
-export function calculateTotals({ items, discountType, discountValue }) {
+/** Order: item discounts, bill discount, then GST on what is left. */
+export function calculateTotals({ items, discountType, discountValue, gstRate }) {
   const subtotal = roundMoney(
     items.reduce((sum, item) => sum + lineAmount(item), 0),
   )
-  const entered = parseNumber(discountValue)
-  const value = Number.isFinite(entered) ? entered : 0
-  const requested =
-    discountType === 'percent' ? roundMoney((subtotal * value) / 100) : value
-
-  let discountError = ''
-  if (value < 0) discountError = 'Discount cannot be negative'
-  else if (discountType === 'percent' && value > 100)
-    discountError = 'Discount cannot be more than 100%'
-  else if (requested > subtotal)
-    discountError = 'Discount cannot be more than the subtotal'
-
-  const discount = Math.min(Math.max(requested, 0), subtotal)
+  const { discount, error } = resolveDiscount(
+    discountType,
+    discountValue,
+    subtotal,
+    'subtotal',
+  )
+  const taxable = roundMoney(subtotal - discount)
+  const rate = parseNumber(gstRate) || 0
+  const gstError = rate < 0 || rate > 100 ? 'GST must be between 0 and 100%' : ''
+  const gstAmount = gstError ? 0 : roundMoney((taxable * rate) / 100)
   return {
     itemCount: items.length,
     subtotal,
     discount,
-    discountError,
-    grandTotal: roundMoney(subtotal - discount),
+    discountError: error,
+    gstRate: rate,
+    gstError,
+    gstAmount,
+    grandTotal: roundMoney(taxable + gstAmount),
   }
 }
 
 /**
  * Cash: a blank "amount received" means the customer gave the exact amount.
+ * Credit: a blank "paid now" means nothing was paid yet.
  * UPI, card, other: all or nothing, depending on whether it is marked as paid.
  */
 export function calculatePayment({
@@ -78,22 +103,25 @@ export function calculatePayment({
   paymentConfirmed,
 }) {
   let received
-  if (paymentMethod === 'cash') {
+  if (paymentMethod === 'cash' || paymentMethod === 'credit') {
     const entered = parseNumber(amountReceived)
-    received = Number.isFinite(entered) ? entered : grandTotal
+    const whenBlank = paymentMethod === 'cash' ? grandTotal : 0
+    received = Number.isFinite(entered) ? entered : whenBlank
   } else {
     received = paymentConfirmed ? grandTotal : 0
   }
   const balance = roundMoney(Math.max(0, grandTotal - received))
-  let status = 'partial'
-  if (balance === 0) status = 'paid'
-  else if (received === 0) status = 'unpaid'
   return {
     received,
     change: roundMoney(Math.max(0, received - grandTotal)),
     balance,
-    status,
+    status: paymentStatus(received, balance),
   }
+}
+
+export function paymentStatus(received, balance) {
+  if (balance === 0) return 'paid'
+  return received === 0 ? 'unpaid' : 'partial'
 }
 
 /** Returns the first reason this bill cannot be completed, or ''. */
@@ -102,8 +130,14 @@ export function getCartError(cart) {
   for (const item of cart.items) {
     if (!isPositive(item.price)) return `Enter a price for ${item.name}`
     if (!isPositive(item.quantity)) return `Enter a quantity for ${item.name}`
+    const discountError = itemDiscountError(item)
+    if (discountError) return `${item.name}: ${discountError}`
   }
-  return calculateTotals(cart).discountError
+  if (cart.paymentMethod === 'credit' && cart.billType !== 'wholesale') {
+    return 'Credit is only for wholesale customers'
+  }
+  const { discountError, gstError } = calculateTotals(cart)
+  return discountError || gstError
 }
 
 /** Likely notes a customer hands over, e.g. 175 gives 180, 200, 500. */

@@ -162,6 +162,10 @@ body {
   text-align: center;
   overflow-wrap: anywhere;
 }
+.tile__note {
+  color: var(--amber);
+  font-size: 0.8125rem;
+}
 .tile__foot {
   display: flex;
   align-items: center;
@@ -211,6 +215,16 @@ body {
 .bill__head h2 {
   margin-right: auto;
 }
+.buyer {
+  display: flex;
+  gap: 8px;
+  padding: 4px 16px 10px;
+}
+.buyer__option small,
+.bill-buyer small {
+  display: block;
+  color: var(--muted);
+}
 .bill__items {
   flex: 1 1 0;
   min-height: 190px;
@@ -219,7 +233,7 @@ body {
 }
 .cart {
   width: 100%;
-  min-width: 500px;
+  min-width: 540px;
   border-collapse: collapse;
 }
 .cart th {
@@ -247,6 +261,17 @@ body {
 .cart__name {
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+.cart__name small {
+  display: block;
+  min-width: 92px;
+  overflow-wrap: normal;
+  color: var(--muted);
+  font-weight: 400;
+}
+.cart__note {
+  display: block;
+  color: var(--amber);
 }
 .cart__amount {
   font-weight: 650;
@@ -283,8 +308,18 @@ body {
   text-align: right;
   font-weight: 600;
 }
-.rows .is-due {
+.rows .is-due,
+.sales .is-due,
+.MuiTableCell-root.is-due {
   color: var(--red);
+}
+.rows__row {
+  display: contents;
+}
+.gst {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .discount {
   display: flex;
@@ -340,6 +375,51 @@ body {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
+}
+.page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  gap: 0 16px;
+  align-items: start;
+}
+.panel {
+  min-width: 0;
+  margin-bottom: 16px;
+  padding: 14px 0 8px;
+}
+.panel h2 {
+  padding: 0 16px 8px;
+}
+.panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 16px;
+}
+.hint {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--muted);
+}
+.profile {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px 20px;
+  margin: 0 0 16px;
+  padding: 14px 20px;
+}
+.profile dt {
+  color: var(--muted);
+}
+.profile dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .toolbar {
   display: flex;
@@ -466,7 +546,12 @@ body {
     cursor: pointer;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 1080px) {
+  .header__clock {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
   .header__brand span,
   .header__clock span {
     display: none;
@@ -476,8 +561,29 @@ body {
   }
 }
 @media (max-width: 560px) {
+  .header {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .header__nav {
+    flex: 1;
+    overflow-x: auto;
+  }
+  .header__brand {
+    display: none;
+  }
+  .header__nav {
+    justify-content: space-between;
+  }
+  .header__nav a {
+    padding: 0 6px;
+    font-size: 0.9375rem;
+  }
   .header__nav svg {
     display: none;
+  }
+  .bill__head {
+    flex-wrap: wrap;
   }
   .header__clock {
     display: none;
@@ -582,6 +688,53 @@ body {
   border-block: 1px solid #000;
   font-size: 1.3em;
   font-weight: 700;
+}
+.receipt__type {
+  margin-top: 6px;
+  font-weight: 700;
+}
+.receipt__buyer {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+.receipt__less {
+  font-size: 0.85em;
+}
+/* Wholesale A4: shop and title side by side, then buyer and invoice details */
+.receipt--a4.receipt--wholesale header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #14532d;
+  text-align: left;
+}
+.receipt--a4 .receipt__type {
+  margin: 0;
+  color: #14532d;
+  font-size: 1.3em;
+}
+.receipt--a4 .receipt__estimate {
+  flex-basis: 100%;
+}
+.receipt--a4.receipt--wholesale .receipt__parties {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 14px 0;
+}
+.receipt--a4.receipt--wholesale .receipt__parties > * {
+  flex: 0 1 50%;
+  margin: 0;
+}
+.receipt--a4.receipt--wholesale .receipt__details {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+}
+.receipt--a4.receipt--wholesale thead th {
+  border-bottom: 2px solid #14532d;
 }
 .receipt footer {
   margin-top: 14px;

@@ -6,12 +6,19 @@ import {
   getCartError,
   nextQuantity,
 } from '../utils/billingCalculations.js'
+import { priceFor, repriceItems } from '../utils/pricing.js'
+import { KEYS } from '../utils/storage.js'
 import { useLocalStorage } from './useLocalStorage.js'
 
 const EMPTY_CART = {
+  billType: 'retail',
+  customerId: null, // wholesale
+  customerName: '', // retail, optional
+  customerMobile: '',
   items: [],
   discountType: 'amount',
   discountValue: '',
+  gstRate: '',
   paymentMethod: 'cash',
   amountReceived: '',
   paymentConfirmed: false,
@@ -19,12 +26,8 @@ const EMPTY_CART = {
 const STORAGE_OPTIONS = { keepInMemory: true }
 
 export function useCart() {
-  const [stored, setCart] = useLocalStorage(
-    'vegpos.cart',
-    EMPTY_CART,
-    STORAGE_OPTIONS,
-  )
-  const cart = Array.isArray(stored.items) ? stored : EMPTY_CART
+  const [stored, setCart] = useLocalStorage(KEYS.cart, EMPTY_CART, STORAGE_OPTIONS)
+  const cart = Array.isArray(stored.items) ? { ...EMPTY_CART, ...stored } : EMPTY_CART
 
   const actions = useMemo(() => {
     // A changed total needs a fresh "payment received" tick.
@@ -43,8 +46,8 @@ export function useCart() {
       }))
 
     return {
-      addProduct: (product) =>
-        change(({ items = [] }) => {
+      addProduct: (product, customer) =>
+        change(({ items = [], billType }) => {
           if (items.some((item) => item.productId === product.id)) {
             return {
               items: items.map((item) =>
@@ -60,6 +63,7 @@ export function useCart() {
               ),
             }
           }
+          const { price, source } = priceFor(product, billType, customer)
           return {
             items: [
               ...items,
@@ -68,8 +72,12 @@ export function useCart() {
                 name: product.name,
                 unit: product.unit,
                 icon: product.icon,
-                price: String(product.price),
+                price: String(price),
+                priceSource: source,
+                priceEdited: false,
                 quantity: String(UNITS[product.unit].initial),
+                discountType: 'amount',
+                discountValue: '',
               },
             ],
           }
@@ -83,7 +91,22 @@ export function useCart() {
         change(({ items }) => ({
           items: items.filter((item) => item.productId !== productId),
         })),
+      /** Changes who the bill is for, which also changes the prices. */
+      setBuyer: (billType, customer, products) =>
+        change((current) => ({
+          billType,
+          customerId: customer?.id ?? null,
+          items: repriceItems(current.items ?? [], products, billType, customer),
+          // Hotels usually pay later, so a forgotten choice must not read as paid.
+          ...(billType !== current.billType && {
+            paymentMethod: billType === 'wholesale' ? 'credit' : 'cash',
+            amountReceived: '',
+          }),
+        })),
+      setContact: (fields) =>
+        setCart((current) => ({ ...EMPTY_CART, ...current, ...fields })),
       setDiscount: (fields) => change(() => fields),
+      setGst: (gstRate) => change(() => ({ gstRate })),
       setPayment: (fields) => change(() => fields),
       reset: () => setCart(EMPTY_CART),
     }

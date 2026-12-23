@@ -1,16 +1,25 @@
-import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import { BillingCart } from '../components/billing/BillingCart.jsx'
+import { BillTypeSwitch, BuyerSection } from '../components/billing/BuyerSection.jsx'
 import { BillingSummary } from '../components/billing/BillingSummary.jsx'
 import { PaymentSection } from '../components/billing/PaymentSection.jsx'
 import { ProductGrid } from '../components/billing/ProductGrid.jsx'
+import { CustomerForm } from '../components/customers/CustomerForm.jsx'
+import { billCustomer, getBuyerError, selectedCustomer } from '../utils/buyer.js'
 import { focusSoon, hasMouse, quantityInputId } from '../utils/focus.js'
 import { formatMoney } from '../utils/format.js'
 import { createBill } from '../utils/invoiceGenerator.js'
+import { priceFor } from '../utils/pricing.js'
 
-export function Billing({ products, billing, searchRef, lastBill, onSave, onPreview, confirm, notify }) {
-  const { cart, totals, payment, error } = billing
+export function Billing({ shop, billing, searchRef, onSave, onPreview, confirm, notify, report }) {
+  const { products, customers, bills, dueOf } = shop
+  const lastBill = bills[0]
+  const { cart, totals, payment } = billing
+  const customer = selectedCustomer(cart, customers)
+  const buyerError = getBuyerError(cart, customers)
+  const [addingCustomer, setAddingCustomer] = useState(false)
   const billRef = useRef(null)
   const isEmpty = cart.items.length === 0
 
@@ -21,7 +30,7 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
   }, [focusSearch])
 
   const addProduct = (product, fromKeyboard) => {
-    billing.addProduct(product)
+    billing.addProduct(product, customer)
     if (fromKeyboard || hasMouse()) {
       focusSoon(() => {
         const input = document.getElementById(quantityInputId(product.id))
@@ -29,6 +38,28 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
         input?.select()
         return input
       })
+    }
+  }
+
+  /** Changing the buyer changes the prices, so ask before replacing typed ones. */
+  const setBuyer = (billType, nextCustomer) => {
+    const apply = () => billing.setBuyer(billType, nextCustomer, products)
+    const edited = cart.items.filter((item) => item.priceEdited)
+    if (edited.length === 0) return apply()
+    confirm({
+      title: 'Replace the prices you changed?',
+      message: `You changed the price of ${edited.map((i) => i.name).join(', ')}. Changing the customer puts the standard prices back.`,
+      confirmLabel: 'Replace prices',
+      destructive: false,
+      onConfirm: apply,
+    })
+  }
+
+  const addCustomer = (values) => {
+    const result = shop.saveCustomer(values)
+    if (report(result, `${values.name} added`)) {
+      setAddingCustomer(false)
+      setBuyer('wholesale', result.customer)
     }
   }
 
@@ -65,16 +96,17 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
     })
 
   const saveSale = () => {
-    if (onSave(cart)) {
+    if (onSave(cart, billCustomer(cart, customers))) {
       billing.reset()
       focusSearch()
     }
   }
 
   const completeSale = () => {
+    const error = billing.error || buyerError
     if (error) {
       notify({ message: error, severity: 'error' })
-    } else if (payment.balance > 0) {
+    } else if (payment.balance > 0 && cart.paymentMethod !== 'credit') {
       confirm({
         title: `${formatMoney(payment.balance)} is still due`,
         message: `Save this bill as ${payment.status === 'unpaid' ? 'unpaid' : 'partly paid'}? You can mark it as paid later in History.`,
@@ -92,10 +124,10 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
     if (isEmpty) {
       if (lastBill) onPreview(lastBill)
       else notify({ message: 'There is no bill to print yet', severity: 'info' })
-    } else if (error) {
-      notify({ message: error, severity: 'error' })
+    } else if (billing.error) {
+      notify({ message: billing.error, severity: 'error' })
     } else {
-      onPreview(createBill(cart, null, Date.now()))
+      onPreview(createBill(cart, null, Date.now(), billCustomer(cart, customers)))
     }
   }
 
@@ -125,6 +157,7 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
       <ProductGrid
         products={products}
         items={cart.items}
+        priceOf={(product) => priceFor(product, cart.billType, customer)}
         searchRef={searchRef}
         onAdd={addProduct}
       />
@@ -132,6 +165,7 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
       <section className="bill surface" ref={billRef} aria-label="Current bill">
         <div className="bill__head">
           <Typography variant="h2">Current bill</Typography>
+          <BillTypeSwitch value={cart.billType} onChange={(type) => setBuyer(type, null)} />
           <Button size="small" color="error" disabled={isEmpty} onClick={clearCart} title="Alt+C">
             Clear cart
           </Button>
@@ -139,6 +173,15 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
             New bill
           </Button>
         </div>
+        <BuyerSection
+          cart={cart}
+          customer={customer}
+          customers={customers}
+          due={dueOf(customer?.id)}
+          onSelect={(next) => setBuyer('wholesale', next)}
+          onAdd={() => setAddingCustomer(true)}
+          onContact={billing.setContact}
+        />
         <BillingCart
           items={cart.items}
           onChange={billing.setItem}
@@ -147,7 +190,7 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
           onDone={focusSearch}
         />
         <div className="checkout">
-          <BillingSummary cart={cart} totals={totals} onDiscount={billing.setDiscount} />
+          <BillingSummary cart={cart} totals={totals} onDiscount={billing.setDiscount} onGst={billing.setGst} />
           <PaymentSection
             cart={cart}
             grandTotal={totals.grandTotal}
@@ -185,6 +228,14 @@ export function Billing({ products, billing, searchRef, lastBill, onSave, onPrev
           </Button>
         </div>
       </section>
+
+      {addingCustomer && (
+        <CustomerForm
+          customers={customers}
+          onSave={addCustomer}
+          onClose={() => setAddingCustomer(false)}
+        />
+      )}
 
       {!isEmpty && (
         <button

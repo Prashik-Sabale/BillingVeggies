@@ -4,19 +4,30 @@ import Button from '@mui/material/Button'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import { BackupButtons } from '../components/history/BackupButtons.jsx'
 import { EmptyState } from '../components/common/EmptyState.jsx'
 import { SearchBar } from '../components/common/SearchBar.jsx'
 import { BillingHistoryTable } from '../components/history/BillingHistoryTable.jsx'
 import { roundMoney } from '../utils/billingCalculations.js'
-import { formatMoney, PAYMENT_METHODS } from '../utils/format.js'
+import { formatMoney, PAYMENT_METHODS, PAYMENT_STATUS } from '../utils/format.js'
+import { isWholesale } from '../utils/invoiceGenerator.js'
 
-const NO_FILTERS = { query: '', from: '', to: '', method: 'all' }
+const NO_FILTERS = { query: '', from: '', to: '', type: 'all', method: 'all', status: 'all' }
+
+const labelsOf = (table) =>
+  Object.entries(table).map(([value, item]) => [value, item.label ?? item])
+const CHOICES = [
+  ['type', 'Bill type', 'All bills', [['retail', 'Retail'], ['wholesale', 'Wholesale']]],
+  ['method', 'Payment method', 'All methods', labelsOf(PAYMENT_METHODS)],
+  ['status', 'Payment status', 'All statuses', labelsOf(PAYMENT_STATUS)],
+]
 
 const dayOf = (iso) => dayjs(iso).format('YYYY-MM-DD')
 const totalOf = (bills, field) =>
   formatMoney(roundMoney(bills.reduce((sum, bill) => sum + bill[field], 0)))
 
-export function BillingHistory({ bills, setBills, onView, onReprint, confirm, notify }) {
+export function BillingHistory({ shop, billActions, confirm, notify, report }) {
+  const { bills } = shop
   const [filters, setFilters] = useState(NO_FILTERS)
   const set = (field) => (value) => setFilters((f) => ({ ...f, [field]: value }))
 
@@ -26,7 +37,11 @@ export function BillingHistory({ bills, setBills, onView, onReprint, confirm, no
   const visible = bills.filter((bill) => {
     const day = dayOf(bill.createdAt)
     return (
-      bill.billNumber.toLowerCase().includes(text) &&
+      [bill.billNumber, bill.customer?.name, bill.customer?.mobile].some((value) =>
+        value?.toLowerCase().includes(text),
+      ) &&
+      (filters.type === 'all' || isWholesale(bill) === (filters.type === 'wholesale')) &&
+      (filters.status === 'all' || bill.paymentStatus === filters.status) &&
       (!filters.from || day >= filters.from) &&
       (!filters.to || day <= filters.to) &&
       (filters.method === 'all' || bill.paymentMethod === filters.method)
@@ -35,23 +50,6 @@ export function BillingHistory({ bills, setBills, onView, onReprint, confirm, no
   const isFiltered = Object.keys(NO_FILTERS).some(
     (field) => filters[field] !== NO_FILTERS[field],
   )
-
-  const deleteBill = (bill) =>
-    confirm({
-      title: `Delete ${bill.billNumber}?`,
-      message: `This bill for ${formatMoney(bill.grandTotal)} will be removed from history and from the sales totals. This cannot be undone.`,
-      confirmLabel: 'Delete',
-      onConfirm: () => {
-        const saved = setBills((list) =>
-          list.filter((b) => b.billNumber !== bill.billNumber),
-        )
-        notify(
-          saved
-            ? { message: `${bill.billNumber} deleted` }
-            : { message: 'Could not delete the bill', severity: 'error' },
-        )
-      },
-    })
 
   const scope = isFiltered ? ' (filtered)' : ''
   const stats = [
@@ -66,6 +64,7 @@ export function BillingHistory({ bills, setBills, onView, onReprint, confirm, no
     <main className="page">
       <div className="page__head">
         <Typography variant="h1">Billing history</Typography>
+        <BackupButtons shop={shop} confirm={confirm} notify={notify} report={report} />
       </div>
       <dl className="sales surface">
         {stats.map(([label, value]) => (
@@ -78,7 +77,7 @@ export function BillingHistory({ bills, setBills, onView, onReprint, confirm, no
       <div className="surface">
         <div className="toolbar no-print">
           <SearchBar
-            label="Search bill number"
+            label="Search bill number or customer"
             value={filters.query}
             onChange={set('query')}
           />
@@ -95,20 +94,23 @@ export function BillingHistory({ bills, setBills, onView, onReprint, confirm, no
               slotProps={{ inputLabel: { shrink: true } }}
             />
           ))}
-          <TextField
-            select
-            label="Payment method"
-            value={filters.method}
-            onChange={(event) => set('method')(event.target.value)}
-            sx={{ width: 160 }}
-          >
-            <MenuItem value="all">All methods</MenuItem>
-            {Object.entries(PAYMENT_METHODS).map(([value, label]) => (
-              <MenuItem key={value} value={value}>
-                {label}
-              </MenuItem>
-            ))}
-          </TextField>
+          {CHOICES.map(([field, label, all, options]) => (
+            <TextField
+              key={field}
+              select
+              label={label}
+              value={filters[field]}
+              onChange={(event) => set(field)(event.target.value)}
+              sx={{ width: 150 }}
+            >
+              <MenuItem value="all">{all}</MenuItem>
+              {options.map(([value, text]) => (
+                <MenuItem key={value} value={value}>
+                  {text}
+                </MenuItem>
+              ))}
+            </TextField>
+          ))}
           <Button onClick={() => setFilters((f) => ({ ...f, from: today, to: today }))}>
             Today
           </Button>
@@ -125,14 +127,12 @@ export function BillingHistory({ bills, setBills, onView, onReprint, confirm, no
           </EmptyState>
         ) : visible.length === 0 ? (
           <EmptyState title="No matching bills">
-            Change the dates, payment method or bill number.
+            Change the filters or the search text.
           </EmptyState>
         ) : (
           <BillingHistoryTable
             bills={visible}
-            onView={onView}
-            onReprint={onReprint}
-            onDelete={deleteBill}
+            {...billActions}
           />
         )}
       </div>

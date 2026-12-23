@@ -13,25 +13,33 @@ import { isPositive, parseNumber, unitLabel } from '../../utils/billingCalculati
 import { NumberField } from '../common/NumberField.jsx'
 import { VegetableIcon } from '../common/VegetableIcon.jsx'
 
-/** Market prices change daily, so they can be edited straight from the list. */
-function PriceCell({ product, onSave }) {
+/**
+ * Market prices change daily, so they can be edited straight from the list.
+ * An optional price can be cleared, which saves null.
+ */
+function PriceCell({ price, label, optional = false, onSave }) {
   const [draft, setDraft] = useState(null)
   const finish = () => {
-    if (isPositive(draft) && parseNumber(draft) !== product.price) {
+    if (draft === '' && optional) {
+      if (price) onSave(null)
+    } else if (isPositive(draft) && parseNumber(draft) !== price) {
       onSave(parseNumber(draft))
     }
     setDraft(null)
   }
   return (
     <NumberField
-      value={draft ?? String(product.price)}
+      value={draft ?? String(price ?? '')}
       onChange={setDraft}
       onBlur={() => draft !== null && finish()}
       onKeyDown={(event) => event.key === 'Enter' && event.target.blur()}
-      error={draft !== null && !isPositive(draft)}
-      ariaLabel={`Default price of ${product.name} in rupees`}
+      error={draft !== null && !isPositive(draft) && !(optional && draft === '')}
+      ariaLabel={label}
       sx={{ width: 96 }}
-      htmlInput={{ style: { textAlign: 'right', padding: '6px 10px' } }}
+      htmlInput={{
+        placeholder: optional ? 'Not set' : undefined,
+        style: { textAlign: 'right', padding: '6px 10px' },
+      }}
     />
   )
 }
@@ -43,7 +51,8 @@ export function ProductTable({ products, onUpdate, onEdit, onDelete }) {
         <TableHead>
           <TableRow>
             <TableCell>Vegetable</TableCell>
-            <TableCell>Default price (₹)</TableCell>
+            <TableCell>Retail price (₹)</TableCell>
+            <TableCell>Wholesale price (₹)</TableCell>
             <TableCell>Unit</TableCell>
             <TableCell>Category</TableCell>
             <TableCell>Active</TableCell>
@@ -61,8 +70,17 @@ export function ProductTable({ products, onUpdate, onEdit, onDelete }) {
               </TableCell>
               <TableCell>
                 <PriceCell
-                  product={product}
+                  price={product.price}
+                  label={`Retail price of ${product.name} in rupees`}
                   onSave={(price) => onUpdate({ ...product, price })}
+                />
+              </TableCell>
+              <TableCell>
+                <PriceCell
+                  optional
+                  price={product.wholesalePrice}
+                  label={`Wholesale price of ${product.name} in rupees`}
+                  onSave={(wholesalePrice) => onUpdate({ ...product, wholesalePrice })}
                 />
               </TableCell>
               <TableCell>{unitLabel(product.unit)}</TableCell>

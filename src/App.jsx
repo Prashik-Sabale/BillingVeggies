@@ -2,39 +2,46 @@ import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { PrintableReceipt } from './components/billing/PrintableReceipt.jsx'
 import { ReceiptDialog } from './components/billing/ReceiptDialog.jsx'
+import { WhatsAppDialog } from './components/billing/WhatsAppDialog.jsx'
 import { ConfirmDialog } from './components/common/ConfirmDialog.jsx'
 import { Header } from './components/common/Header.jsx'
 import { Notification } from './components/common/Notification.jsx'
-import { SAMPLE_VEGETABLES } from './data/vegetableData.js'
+import { PaymentDialog } from './components/customers/PaymentDialog.jsx'
 import { useCart } from './hooks/useCart.js'
 import { useLocalStorage } from './hooks/useLocalStorage.js'
+import { useShopData } from './hooks/useShopData.js'
 import { Billing } from './pages/Billing.jsx'
 import { BillingHistory } from './pages/BillingHistory.jsx'
+import { Customers } from './pages/Customers.jsx'
 import { Products } from './pages/Products.jsx'
+import { Reports } from './pages/Reports.jsx'
 import { focusSoon, hasMouse } from './utils/focus.js'
 import { formatMoney } from './utils/format.js'
-import { createBill, nextInvoice } from './utils/invoiceGenerator.js'
+import { isWholesale } from './utils/invoiceGenerator.js'
+import { createInvoicePdf, pdfName } from './utils/invoicePdf.js'
+import { downloadFile } from './utils/download.js'
 import { printReceipt } from './utils/printReceipt.js'
+import { find, KEYS } from './utils/storage.js'
 
-const PAGES = ['billing', 'products', 'history']
-const NO_BILLS = []
+const PAGES = ['billing', 'products', 'customers', 'history', 'reports']
 
 function subscribeToHash(callback) {
   window.addEventListener('hashchange', callback)
   return () => window.removeEventListener('hashchange', callback)
 }
-function usePage() {
+/** "#/customers/42" is page "customers" with id "42". */
+function useRoute() {
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash)
-  const page = hash.replace('#/', '')
-  return PAGES.includes(page) ? page : 'billing'
+  const [page, id] = hash.replace('#/', '').split('/')
+  return PAGES.includes(page) ? { page, id } : { page: 'billing' }
 }
 
 export default function App() {
-  const page = usePage()
-  const [products, setProducts] = useLocalStorage('vegpos.products', SAMPLE_VEGETABLES)
-  const [bills, setBills] = useLocalStorage('vegpos.bills', NO_BILLS)
-  const [counter, setCounter] = useLocalStorage('vegpos.invoiceCounter', null)
-  const [paper, setPaper] = useLocalStorage('vegpos.paper', 'thermal')
+  const { page, id } = useRoute()
+  const shop = useShopData()
+  const { bills, customers, dueOf } = shop
+  const [paper, setPaper] = useLocalStorage(KEYS.paper, 'thermal')
+  const [wholesalePaper, setWholesalePaper] = useLocalStorage(KEYS.wholesalePaper, 'a4')
   const billing = useCart()
   const searchRef = useRef(null)
 
@@ -42,29 +49,38 @@ export default function App() {
   const [confirmation, setConfirmation] = useState(null)
   const [previewed, setPreviewed] = useState(null)
   const [printed, setPrinted] = useState(null)
+  const [sharing, setSharing] = useState(null)
+  // { customerId, billNumber }: billNumber is set when paying one bill only.
+  const [paying, setPaying] = useState(null)
 
   const notify = useCallback(
     (next) => setToast({ id: crypto.randomUUID?.() ?? Date.now(), ...next }),
     [],
   )
+  /** Reports the result of a useShopData action. Returns true if it worked. */
+  const report = ({ error }, message) => {
+    notify(error ? { message: error, severity: 'error' } : { message })
+    return !error
+  }
 
+  const paperFor = (bill) => (isWholesale(bill) ? wholesalePaper : paper)
   const print = (bill) => {
     // The receipt has to be on the page before the print dialog opens.
     flushSync(() => setPrinted(bill))
-    printReceipt(paper)
+    printReceipt(paperFor(bill))
   }
 
-  const saveBill = (cart) => {
-    const now = Date.now()
-    let bill
-    let nextCounter
-    const saved = setBills((list) => {
-      const invoice = nextInvoice(list, counter, now)
-      nextCounter = invoice.counter
-      bill = createBill(cart, invoice.billNumber, now)
-      return [bill, ...list]
-    })
-    if (!saved) {
+  const downloadPdf = async (bill) => {
+    try {
+      downloadFile(await createInvoicePdf(bill, dueOf(bill.customer?.id)), pdfName(bill))
+    } catch {
+      notify({ message: 'Could not make the PDF. Try Print instead.', severity: 'error' })
+    }
+  }
+
+  const saveBill = (cart, customer) => {
+    const { error, bill } = shop.saveSale(cart, customer)
+    if (error) {
       notify({
         message:
           'The sale was not saved because browser storage is full or blocked. Your cart is unchanged.',
@@ -72,12 +88,20 @@ export default function App() {
       })
       return false
     }
-    setCounter(nextCounter)
-    notify({
-      message: `Sale completed. ${bill.billNumber}, ${formatMoney(bill.grandTotal)}`,
-      actionLabel: 'Print',
-      onAction: () => print(bill),
-    })
+    const message = `Sale completed. ${bill.billNumber}, ${formatMoney(bill.grandTotal)}`
+    // Walk-in billing stays fast: the next sale can start without closing anything.
+    if (isWholesale(bill)) {
+      setPreviewed(bill)
+      notify({ message })
+    } else {
+      notify({
+        message,
+        actions: [
+          { label: 'Print', run: () => print(bill) },
+          { label: 'Send via WhatsApp', run: () => setSharing(bill) },
+        ],
+      })
+    }
     return true
   }
 
@@ -87,66 +111,115 @@ export default function App() {
     if (page === 'billing' && hasMouse()) focusSoon(() => searchRef.current)
   }
 
-  const markPaid = (bill) => {
-    const paid = {
-      ...bill,
-      amountReceived: bill.grandTotal,
-      balance: 0,
-      change: 0,
-      paymentStatus: 'paid',
+  const settle = (bill) => {
+    if (find(customers, bill.customer?.id)) {
+      setPaying({ customerId: bill.customer.id, billNumber: bill.billNumber })
+    } else {
+      report(shop.markPaid(bill.billNumber), `${bill.billNumber} marked as paid`)
     }
-    const saved = setBills((list) =>
-      list.map((b) => (b.billNumber === bill.billNumber ? paid : b)),
-    )
-    if (saved) setPreviewed(paid)
-    notify(
-      saved
-        ? { message: `${bill.billNumber} marked as paid` }
-        : { message: 'Could not update the bill', severity: 'error' },
-    )
   }
 
-  const shared = { confirm: setConfirmation, notify }
+  const deleteBill = (bill) =>
+    setConfirmation({
+      title: `Delete ${bill.billNumber}?`,
+      message: `This bill for ${formatMoney(bill.grandTotal)} will be removed from history and from the sales totals. This cannot be undone.`,
+      confirmLabel: 'Delete',
+      onConfirm: () =>
+        report(shop.deleteBill(bill.billNumber), `${bill.billNumber} deleted`),
+    })
+
+  // Saved bills change when a payment comes in, so always show the current version.
+  const current = (bill) =>
+    bill?.billNumber ? bills.find((b) => b.billNumber === bill.billNumber) : bill
+  const shown = current(previewed)
+  const shared = current(sharing)
+  const payer = paying && find(customers, paying.customerId)
+  const onPaper = shown && isWholesale(shown) ? setWholesalePaper : setPaper
+
+  const common = { confirm: setConfirmation, notify, report }
+  const billActions = {
+    onView: setPreviewed,
+    onReprint: print,
+    onShare: setSharing,
+    onDelete: deleteBill,
+  }
   return (
     <>
       <Header page={page} />
       {page === 'billing' && (
         <Billing
-          products={products}
+          shop={shop}
           billing={billing}
           searchRef={searchRef}
-          lastBill={bills[0]}
           onSave={saveBill}
           onPreview={setPreviewed}
-          {...shared}
+          {...common}
         />
       )}
       {page === 'products' && (
-        <Products products={products} setProducts={setProducts} {...shared} />
+        <Products products={shop.products} setProducts={shop.setProducts} {...common} />
       )}
-      {page === 'history' && (
-        <BillingHistory
-          bills={bills}
-          setBills={setBills}
-          onView={setPreviewed}
-          onReprint={print}
-          {...shared}
+      {page === 'customers' && (
+        <Customers
+          customerId={id}
+          shop={shop}
+          billActions={billActions}
+          onPay={(customerId) => setPaying({ customerId })}
+          {...common}
         />
       )}
+      {page === 'history' && (
+        <BillingHistory shop={shop} billActions={billActions} {...common} />
+      )}
+      {page === 'reports' && <Reports bills={bills} />}
 
-      <ReceiptDialog
-        bill={previewed}
-        paper={paper}
-        onPaper={setPaper}
-        onPrint={print}
-        onMarkPaid={markPaid}
-        onClose={closePreview}
-      />
+      {shown && (
+        <ReceiptDialog
+          bill={shown}
+          accountDue={dueOf(shown.customer?.id)}
+          paper={paperFor(shown)}
+          onPaper={onPaper}
+          onPrint={print}
+          onDownload={downloadPdf}
+          onShare={setSharing}
+          onSettle={settle}
+          settleLabel={find(customers, shown.customer?.id) ? 'Record payment' : 'Mark as paid'}
+          onClose={closePreview}
+        />
+      )}
+      {payer && (
+        <PaymentDialog
+          customer={payer}
+          billNumber={paying.billNumber}
+          bills={bills}
+          onSave={(payment) => {
+            const saved = report(
+              shop.recordPayment({ ...payment, ...paying }),
+              `${formatMoney(payment.amount)} received from ${payer.name}`,
+            )
+            if (saved) setPaying(null)
+          }}
+          onClose={() => setPaying(null)}
+        />
+      )}
+      {shared && (
+        <WhatsAppDialog
+          key={shared.billNumber}
+          bill={shared}
+          accountDue={dueOf(shared.customer?.id)}
+          savedMobile={find(customers, shared.customer?.id)?.mobile ?? shared.customer?.mobile}
+          onClose={() => setSharing(null)}
+        />
+      )}
       <ConfirmDialog request={confirmation} onClose={() => setConfirmation(null)} />
       <Notification toast={toast} onClose={() => setToast(null)} />
       {printed &&
         createPortal(
-          <PrintableReceipt bill={printed} paper={paper} />,
+          <PrintableReceipt
+            bill={printed}
+            accountDue={dueOf(printed.customer?.id)}
+            paper={paperFor(printed)}
+          />,
           document.getElementById('print-root'),
         )}
     </>

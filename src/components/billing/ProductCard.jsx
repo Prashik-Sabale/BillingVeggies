@@ -4,7 +4,7 @@ import { formatMoney } from '../../utils/format.js'
 import { unitLabel } from '../../utils/billingCalculations.js'
 import { VegetableIcon } from '../common/VegetableIcon.jsx'
 
-export function ProductCard({ product, quantity, active, onAdd }) {
+export function ProductCard({ product, price, priceNote, quantity, active, onAdd }) {
   const ref = useRef(null)
   useEffect(() => {
     if (active) ref.current.scrollIntoView({ block: 'nearest' })
@@ -16,7 +16,7 @@ export function ProductCard({ product, quantity, active, onAdd }) {
       ref={ref}
       type="button"
       className={active ? 'tile tile--active' : 'tile'}
-      aria-label={`Add ${product.name}, ${formatMoney(product.price)} per ${unit}`}
+      aria-label={`Add ${product.name}, ${formatMoney(price)} per ${unit}`}
       onClick={() => onAdd(product)}
     >
       {quantity !== undefined && (
@@ -26,9 +26,10 @@ export function ProductCard({ product, quantity, active, onAdd }) {
       )}
       <VegetableIcon name={product.icon} size={56} />
       <span className="tile__name">{product.name}</span>
+      {priceNote && <span className="tile__note">{priceNote}</span>}
       <span className="tile__foot">
         <span className="tile__price">
-          <b>{formatMoney(product.price)}</b> <small>/ {unit}</small>
+          <b>{formatMoney(price)}</b> <small>/ {unit}</small>
         </span>
         <span className="tile__add">
           <Add fontSize="small" />

@@ -11,10 +11,13 @@ export const formatMoney = (value) =>
 
 export const formatDateTime = (iso) => dayjs(iso).format('DD MMM YYYY, hh:mm A')
 
+export const formatDate = (iso) => dayjs(iso).format('DD MMM YYYY')
+
 export const PAYMENT_METHODS = {
   cash: 'Cash',
   upi: 'UPI',
   card: 'Card',
+  credit: 'Credit',
   other: 'Other',
 }
 

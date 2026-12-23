@@ -9,6 +9,10 @@ import { NumberField } from '../common/NumberField.jsx'
 
 export function PaymentSection({ cart, grandTotal, payment, onPayment }) {
   const isCash = cart.paymentMethod === 'cash'
+  const isCredit = cart.paymentMethod === 'credit'
+  const methods = Object.entries(PAYMENT_METHODS).filter(
+    ([value]) => value !== 'credit' || cart.billType === 'wholesale',
+  )
   return (
     <section className="payment" aria-label="Payment">
       <ToggleButtonGroup
@@ -22,23 +26,23 @@ export function PaymentSection({ cart, grandTotal, payment, onPayment }) {
         }
         aria-label="Payment method"
       >
-        {Object.entries(PAYMENT_METHODS).map(([value, label]) => (
+        {methods.map(([value, label]) => (
           <ToggleButton key={value} value={value}>
             {label}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
 
-      {isCash ? (
+      {isCash || isCredit ? (
         <>
           <NumberField
-            label="Amount received"
+            label={isCredit ? 'Paid now' : 'Amount received'}
             value={cart.amountReceived}
             onChange={(amountReceived) => onPayment({ amountReceived })}
-            helperText="Leave blank for exact cash"
+            helperText={isCredit ? 'Leave blank if nothing is paid yet' : 'Leave blank for exact cash'}
           />
           <div className="payment__cash">
-            {suggestCash(grandTotal).map((amount) => (
+            {(isCash ? suggestCash(grandTotal) : []).map((amount) => (
               <Chip
                 key={amount}
                 size="small"
@@ -64,7 +68,7 @@ export function PaymentSection({ cart, grandTotal, payment, onPayment }) {
       )}
 
       <dl className="rows">
-        {!isCash && (
+        {!isCash && !isCredit && (
           <>
             <dt>Amount received</dt>
             <dd>{formatMoney(payment.received)}</dd>

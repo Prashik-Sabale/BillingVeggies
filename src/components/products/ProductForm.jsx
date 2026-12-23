@@ -17,6 +17,7 @@ import { VegetableIcon } from '../common/VegetableIcon.jsx'
 const BLANK = {
   name: '',
   price: '',
+  wholesalePrice: '',
   unit: 'kg',
   category: CATEGORIES[0],
   icon: 'generic',
@@ -33,6 +34,7 @@ export function ProductForm({ product, products, onSave, onClose }) {
     ...BLANK,
     ...product,
     price: product ? String(product.price) : '',
+    wholesalePrice: String(product?.wholesalePrice ?? ''),
   }))
   const [submitted, setSubmitted] = useState(false)
   const set = (field) => (value) => setValues((v) => ({ ...v, [field]: value }))
@@ -50,15 +52,22 @@ export function ProductForm({ product, products, onSave, onClose }) {
       : ''
   const priceError = isPositive(values.price) ? '' : 'Enter a price above ₹0'
 
+  const wholesaleError =
+    values.wholesalePrice === '' || isPositive(values.wholesalePrice)
+      ? ''
+      : 'Enter a price above ₹0, or leave it blank'
+
   const submit = (event) => {
     event.preventDefault()
     setSubmitted(true)
-    if (nameError || priceError) return
+    if (nameError || priceError || wholesaleError) return
     onSave({
       ...values,
       id: product?.id ?? crypto.randomUUID?.() ?? `product-${Date.now()}`,
       name,
       price: parseNumber(values.price),
+      wholesalePrice:
+        values.wholesalePrice === '' ? null : parseNumber(values.wholesalePrice),
     })
   }
 
@@ -82,26 +91,33 @@ export function ProductForm({ product, products, onSave, onClose }) {
             <Stack direction="row" spacing={2}>
               <NumberField
                 fullWidth
-                label="Default price (₹)"
+                label="Retail price (₹)"
                 value={values.price}
                 onChange={set('price')}
                 error={submitted && Boolean(priceError)}
                 helperText={submitted && priceError}
               />
-              <TextField
-                select
+              <NumberField
                 fullWidth
-                label="Unit"
-                value={values.unit}
-                onChange={(event) => set('unit')(event.target.value)}
-              >
-                {Object.entries(UNITS).map(([unit, { label }]) => (
-                  <MenuItem key={unit} value={unit}>
-                    {label}
-                  </MenuItem>
-                ))}
-              </TextField>
+                label="Wholesale price (₹)"
+                value={values.wholesalePrice}
+                onChange={set('wholesalePrice')}
+                error={submitted && Boolean(wholesaleError)}
+                helperText={(submitted && wholesaleError) || 'Blank uses retail price'}
+              />
             </Stack>
+            <TextField
+              select
+              label="Unit"
+              value={values.unit}
+              onChange={(event) => set('unit')(event.target.value)}
+            >
+              {Object.entries(UNITS).map(([unit, { label }]) => (
+                <MenuItem key={unit} value={unit}>
+                  {label}
+                </MenuItem>
+              ))}
+            </TextField>
             <TextField
               select
               label="Category"

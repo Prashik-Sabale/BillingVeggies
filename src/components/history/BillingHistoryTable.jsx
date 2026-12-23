@@ -11,6 +11,7 @@ import TableRow from '@mui/material/TableRow'
 import Tooltip from '@mui/material/Tooltip'
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined'
 import Print from '@mui/icons-material/Print'
+import WhatsApp from '@mui/icons-material/WhatsApp'
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined'
 import {
   formatDateTime,
@@ -18,17 +19,19 @@ import {
   PAYMENT_METHODS,
   PAYMENT_STATUS,
 } from '../../utils/format.js'
+import { isWholesale } from '../../utils/invoiceGenerator.js'
 
-export function BillingHistoryTable({ bills, onView, onReprint, onDelete }) {
+export function BillingHistoryTable({ bills, onView, onReprint, onShare, onDelete }) {
   const [page, setPage] = useState(0)
   const [size, setSize] = useState(25)
   // Filtering or deleting can leave the chosen page past the end.
   const current = Math.min(page, Math.ceil(bills.length / size) - 1)
 
   const actions = [
-    { label: 'View', Icon: VisibilityOutlined, run: onView },
-    { label: 'Reprint', Icon: Print, run: onReprint },
-    { label: 'Delete', Icon: DeleteOutlined, run: onDelete, color: 'error' },
+    { label: 'View bill', Icon: VisibilityOutlined, run: onView },
+    { label: 'Reprint bill', Icon: Print, run: onReprint },
+    { label: 'Send via WhatsApp', Icon: WhatsApp, run: onShare },
+    { label: 'Delete bill', Icon: DeleteOutlined, run: onDelete, color: 'error' },
   ]
   return (
     <>
@@ -38,6 +41,7 @@ export function BillingHistoryTable({ bills, onView, onReprint, onDelete }) {
             <TableRow>
               <TableCell>Bill number</TableCell>
               <TableCell>Date and time</TableCell>
+              <TableCell>Customer</TableCell>
               <TableCell align="right">Items</TableCell>
               <TableCell align="right">Total amount</TableCell>
               <TableCell>Payment method</TableCell>
@@ -55,6 +59,10 @@ export function BillingHistoryTable({ bills, onView, onReprint, onDelete }) {
                   </TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     {formatDateTime(bill.createdAt)}
+                  </TableCell>
+                  <TableCell className="bill-buyer">
+                    {bill.customer?.name || bill.customer?.mobile || 'Walk-in'}
+                    <small>{isWholesale(bill) ? 'Wholesale' : 'Retail'}</small>
                   </TableCell>
                   <TableCell align="right">{bill.itemCount}</TableCell>
                   <TableCell align="right" sx={{ fontWeight: 600 }}>
@@ -75,10 +83,10 @@ export function BillingHistoryTable({ bills, onView, onReprint, onDelete }) {
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     {actions.map(({ label, Icon, run, color }) => (
-                      <Tooltip key={label} title={`${label} bill`}>
+                      <Tooltip key={label} title={label}>
                         <IconButton
                           color={color}
-                          aria-label={`${label} bill ${bill.billNumber}`}
+                          aria-label={`${label}: ${bill.billNumber}`}
                           onClick={() => run(bill)}
                         >
                           <Icon />

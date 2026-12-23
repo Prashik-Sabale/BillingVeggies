@@ -1,3 +1,4 @@
+import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
 import Add from '@mui/icons-material/Add'
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined'
@@ -5,25 +6,36 @@ import Remove from '@mui/icons-material/Remove'
 import { UNITS } from '../../data/vegetableData.js'
 import {
   isPositive,
+  itemDiscountError,
   lineAmount,
   parseNumber,
   unitLabel,
 } from '../../utils/billingCalculations.js'
 import { quantityInputId } from '../../utils/focus.js'
 import { formatMoney } from '../../utils/format.js'
+import { PRICE_NOTES } from '../../utils/pricing.js'
 import { EmptyState } from '../common/EmptyState.jsx'
 import { NumberField } from '../common/NumberField.jsx'
 
 function CartRow({ item, onChange, onStep, onRemove, onDone }) {
   const { step } = UNITS[item.unit]
+  const discountError = itemDiscountError(item)
+  const isPercent = item.discountType === 'percent'
+  const note = item.priceEdited ? 'Price changed' : PRICE_NOTES[item.priceSource]
   const doneOnEnter = (event) => event.key === 'Enter' && onDone()
   return (
     <tr>
-      <td className="cart__name">{item.name}</td>
+      <td className="cart__name">
+        {item.name}
+        <small>
+          per {unitLabel(item.unit)}
+          {note && <span className="cart__note">{note}</span>}
+        </small>
+      </td>
       <td>
         <NumberField
           value={item.price}
-          onChange={(price) => onChange({ price })}
+          onChange={(price) => onChange({ price, priceEdited: true })}
           onKeyDown={doneOnEnter}
           error={!isPositive(item.price)}
           ariaLabel={`Price of ${item.name} in rupees`}
@@ -63,7 +75,28 @@ function CartRow({ item, onChange, onStep, onRemove, onDone }) {
           </IconButton>
         </div>
       </td>
-      <td>{unitLabel(item.unit)}</td>
+      <td>
+        <div className="stepper">
+          <NumberField
+            value={item.discountValue ?? ''}
+            onChange={(discountValue) => onChange({ discountValue })}
+            onKeyDown={doneOnEnter}
+            error={Boolean(discountError)}
+            title={discountError}
+            ariaLabel={`Discount on ${item.name}`}
+            sx={{ width: 58 }}
+            htmlInput={{ placeholder: '0', style: { textAlign: 'right', padding: '6px' } }}
+          />
+          <Button
+            size="small"
+            sx={{ minWidth: 28, px: 0 }}
+            aria-label={`Discount on ${item.name} is in ${isPercent ? 'percent' : 'rupees'}. Change`}
+            onClick={() => onChange({ discountType: isPercent ? 'amount' : 'percent' })}
+          >
+            {isPercent ? '%' : '₹'}
+          </Button>
+        </div>
+      </td>
       <td className="num cart__amount">{formatMoney(lineAmount(item))}</td>
       <td>
         <IconButton
@@ -97,7 +130,7 @@ export function BillingCart({ items, onChange, onStep, onRemove, onDone }) {
             <th>Vegetable</th>
             <th>Price (₹)</th>
             <th>Quantity</th>
-            <th>Unit</th>
+            <th>Discount</th>
             <th className="num">Amount</th>
             <th aria-label="Action" />
           </tr>

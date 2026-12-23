@@ -2,6 +2,7 @@ import dayjs from 'dayjs'
 import {
   calculatePayment,
   calculateTotals,
+  itemDiscount,
   lineAmount,
   parseNumber,
 } from './billingCalculations.js'
@@ -24,19 +25,40 @@ export function nextInvoice(bills, counter, now) {
   }
 }
 
+/** Old bills have no type; the shop only did retail then. */
+export const isWholesale = (bill) => bill.billType === 'wholesale'
+
+/** A copy, so later changes to a customer's profile never rewrite an old invoice. */
+function customerSnapshot(customer) {
+  if (!customer) return null
+  const {
+    id = null,
+    name = '',
+    contactPerson = '',
+    mobile = '',
+    address = '',
+    gstin = '',
+  } = customer
+  return { id, name, contactPerson, mobile, address, gstin }
+}
+
 /** Freezes the cart into a bill. Without a bill number it is only an estimate. */
-export function createBill(cart, billNumber, now) {
-  const { itemCount, subtotal, discount, grandTotal } = calculateTotals(cart)
+export function createBill(cart, billNumber, now, customer = null) {
+  const { itemCount, subtotal, discount, gstRate, gstAmount, grandTotal } =
+    calculateTotals(cart)
   const payment = calculatePayment({ ...cart, grandTotal })
   return {
     billNumber,
     createdAt: new Date(now).toISOString(),
+    billType: cart.billType === 'wholesale' ? 'wholesale' : 'retail',
+    customer: customerSnapshot(customer),
     items: cart.items.map((item) => ({
       productId: item.productId,
       name: item.name,
       unit: item.unit,
       price: parseNumber(item.price),
       quantity: parseNumber(item.quantity),
+      discount: itemDiscount(item),
       amount: lineAmount(item),
     })),
     itemCount,
@@ -44,6 +66,8 @@ export function createBill(cart, billNumber, now) {
     discountType: cart.discountType,
     discountValue: parseNumber(cart.discountValue) || 0,
     discount,
+    gstRate,
+    gstAmount,
     grandTotal,
     paymentMethod: cart.paymentMethod,
     amountReceived: payment.received,
